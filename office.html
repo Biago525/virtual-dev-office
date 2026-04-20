@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Virtual Dev Co — Live Office</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f3ee;color:#3a3835;overflow:hidden}
+#ui{display:flex;flex-direction:column;height:100vh}
+#topbar{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#fff;border-bottom:1px solid #e0ddd6;flex-shrink:0;flex-wrap:wrap}
+#topbar h1{font-size:14px;font-weight:600;color:#1a1917}
+.badge{font-size:10px;padding:2px 8px;border-radius:12px;font-weight:500}
+.badge-live{background:#eaf3de;color:#3b6d11;border:1px solid #c0dd97}
+.badge-warn{background:#fcebeb;color:#a32d2d;border:1px solid #f09595}
+#poll-status{font-size:11px;color:#888;margin-left:auto}
+#main{display:flex;flex:1;overflow:hidden}
+#canvas-wrap{flex:1;position:relative;overflow:hidden}
+canvas{display:block}
+#sidebar{width:268px;display:flex;flex-direction:column;background:#fff;border-left:1px solid #e0ddd6;flex-shrink:0;overflow:hidden}
+#sidebar-head{padding:10px 14px;border-bottom:1px solid #e0ddd6;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+#feed{flex:1;overflow-y:auto}
+.feed-item{padding:7px 14px;border-bottom:1px solid #f0ede6;display:flex;gap:8px;align-items:flex-start}
+.feed-item:hover{background:#fafaf8}
+.feed-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.feed-body{flex:1;min-width:0}
+.feed-event{font-size:11px;font-weight:500;line-height:1.4;color:#1a1917;word-break:break-word}
+.feed-meta{font-size:10px;color:#888;margin-top:1px}
+.feed-unresolved{background:#fffef5}
+#roster{padding:8px 14px;border-top:1px solid #e0ddd6;flex-shrink:0}
+#roster p{font-size:10px;color:#888;margin-bottom:6px;font-weight:600}
+#roster-pills{display:flex;flex-wrap:wrap;gap:4px}
+.roster-pill{font-size:10px;padding:2px 8px;border-radius:10px;font-weight:500;border:1px solid transparent}
+#controls{padding:8px 14px;border-top:1px solid #e0ddd6;display:flex;gap:5px;flex-wrap:wrap;flex-shrink:0}
+.ctrl-btn{font-size:11px;padding:4px 9px;border-radius:6px;border:1px solid #d0ccc0;background:transparent;cursor:pointer;color:#3a3835;transition:background .12s}
+.ctrl-btn:hover{background:#f0ede6}
+.ctrl-btn.active{background:#eaf3de;color:#3b6d11;border-color:#97c459}
+#api-config{padding:8px 14px;border-top:1px solid #e0ddd6;background:#fafaf8;flex-shrink:0}
+#api-config p{font-size:10px;color:#888;margin-bottom:3px}
+#api-config input{width:100%;font-size:11px;padding:4px 7px;border:1px solid #d0ccc0;border-radius:4px;background:#fff;color:#1a1917;margin-bottom:2px}
+#token-row{display:flex;gap:8px;margin-top:2px}
+#token-saved{font-size:10px;color:#3b6d11;display:none}
+#token-clear{font-size:10px;color:#e24b4a;cursor:pointer;text-decoration:underline;display:none}
+#sec-note{margin-top:5px;padding:5px 7px;background:#fcebeb;border-radius:4px;color:#a32d2d;font-size:9px;line-height:1.5}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="topbar">
+    <h1>Virtual Dev Co — Live Office</h1>
+    <span class="badge badge-live" id="live-badge">LIVE</span>
+    <span id="poll-status">Connecting…</span>
+  </div>
+  <div id="main">
+    <div id="canvas-wrap"><canvas id="c"></canvas></div>
+    <div id="sidebar">
+      <div id="sidebar-head">
+        <span>Activity Feed</span>
+        <span class="badge badge-live" id="count-badge">—</span>
+      </div>
+      <div id="feed"><div style="padding:12px 14px;font-size:11px;color:#888">Loading…</div></div>
+      <div id="roster">
+        <p>Active agents</p>
+        <div id="roster-pills"></div>
+      </div>
+      <div id="controls">
+        <button class="ctrl-btn active" onclick="setFilter('all')">All</button>
+        <button class="ctrl-btn" onclick="setFilter('decision')">Decisions</button>
+        <button class="ctrl-btn" onclick="setFilter('escalation')">Escalations</button>
+        <button class="ctrl-btn" onclick="setFilter('unresolved')">Open</button>
+      </div>
+      <div id="api-config">
+        <p>Notion token — stored in your browser only, never in this file:</p>
+        <input id="token-input" type="password" placeholder="secret_xxxx" oninput="saveConfig()" autocomplete="off">
+        <div id="token-row">
+          <span id="token-saved">&#10003; Saved locally</span>
+          <span id="token-clear" onclick="clearToken()">Clear token</span>
+        </div>
+        <p style="margin-top:5px">Activity Feed DB ID:</p>
+        <input id="db-activity" type="text" value="4a1262af8b75471db510653d7849ad75" oninput="saveConfig()">
+        <p style="margin-top:4px">Agent Registry DB ID:</p>
+        <input id="db-registry" type="text" value="507e6f1eb1e147f9b8525f5d0fcd773b" oninput="saveConfig()">
+        <p id="sec-note">&#9888; Never put your token in the HTML file or commit it to GitHub.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas(){
+  const wrap = document.getElementById('canvas-wrap');
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+const W = () => canvas.width;
+const H = () => canvas.height;
+const sx = () => W() / 680;
+const sy = () => H() / 420;
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+const P = {
+  floor:'#f5f3ee', wall:'#e8e5de', desk:'#dedad0', deskTop:'#ccc8bb',
+  meetFill:'#ede9e0', meetBorder:'#d0ccc0',
+  plant:'#4a7c3f', plantLight:'#6aac5f', pot:'#c8b870',
+  rug:'#e0dbd0', rugBorder:'#ccc8b8',
+  textMut:'#9a9690', win:'#d0e8f5', winFrame:'#b8d8f0',
+};
+
+const TAG_COL = {
+  think:       {bg:'#E6F1FB', bd:'#85B7EB', tx:'#042C53'},
+  work:        {bg:'#EEEDFE', bd:'#AFA9EC', tx:'#26215C'},
+  review:      {bg:'#FAEEDA', bd:'#EF9F27', tx:'#412402'},
+  decision:    {bg:'#E1F5EE', bd:'#5DCAA5', tx:'#085041'},
+  ok:          {bg:'#EAF3DE', bd:'#97C459', tx:'#173404'},
+  escalation:  {bg:'#FCEBEB', bd:'#F09595', tx:'#501313'},
+  meeting_start:{bg:'#E6F1FB', bd:'#378ADD', tx:'#042C53'},
+  meeting_end: {bg:'#F1EFE8', bd:'#B4B2A9', tx:'#2C2C2A'},
+};
+
+const FEED_COL = {
+  decision:'#5DCAA5', review:'#EF9F27', work:'#AFA9EC',
+  escalation:'#E24B4A', ok:'#97C459', think:'#85B7EB',
+  meeting_start:'#378ADD', meeting_end:'#888780',
+};
+
+// ── Agent state ───────────────────────────────────────────────────────────────
+// Dynamically populated from Notion Agent Registry
+let agentDefs = []; // source-of-truth from Notion
+let agents = [];    // runtime animation state
+
+function buildAgentsFromDefs(defs) {
+  const positions = computePositions(defs.length);
+  agents = defs.map((d, i) => ({
+    ...d,
+    x: positions.home[i].x,
+    y: positions.home[i].y,
+    tx: positions.home[i].x,
+    ty: positions.home[i].y,
+    homeIdx: i,
+    bubble: null,
+    bubbleTimer: 0,
+    _tag: 'think',
+    state: 'idle',
+    bobOffset: Math.random() * Math.PI * 2,
+  }));
+}
+
+// ── Dynamic layout ────────────────────────────────────────────────────────────
+// Arranges desks around the perimeter, meeting table always in centre
+function computePositions(n) {
+  const w = 680, h = 420;
+  // Up to 8 agents get perimeter desks; beyond that they share rows
+  const slots = [
+    {x:145, y:110}, {x:535, y:110},  // top row
+    {x:145, y:290}, {x:535, y:290},  // bottom row
+    {x:340, y:80},                    // top centre
+    {x:340, y:350},                   // bottom centre
+    {x:60,  y:200},                   // left
+    {x:620, y:200},                   // right
+  ];
+  const home = [];
+  for (let i = 0; i < n; i++) {
+    const s = slots[i % slots.length];
+    // Spread overflow agents slightly
+    const offset = Math.floor(i / slots.length) * 30;
+    home.push({x: Math.round(s.x * (w/680)), y: Math.round((s.y + offset) * (h/420))});
+  }
+  const deskSlots = slots.slice(0, Math.min(n, slots.length)).map((s, i) => ({
+    x: Math.round((s.x - 65) * (w/680)),
+    y: Math.round((s.y - 40) * (h/420)),
+    w: Math.round(130 * (w/680)),
+    h: Math.round(46 * (h/420)),
+  }));
+  // Meeting positions — up to 8 seats around table
+  const cx = Math.round(340 * (w/680)), cy = Math.round(210 * (h/420));
+  const meetR = Math.round(52 * (w/680));
+  const meet = Array.from({length: Math.max(n, 8)}, (_, i) => {
+    const ang = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    return {x: cx + Math.round(meetR * Math.cos(ang)), y: cy + Math.round(meetR * Math.sin(ang))};
+  });
+  return {home, desk: deskSlots, meet};
+}
+
+// ── Drawing helpers ───────────────────────────────────────────────────────────
+function rr(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y); ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r); ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h); ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r); ctx.arcTo(x,y,x+r,y,r);
+  ctx.closePath();
+}
+
+function drawRoom() {
+  const w = W(), h = H();
+  ctx.fillStyle = P.floor; ctx.fillRect(0,0,w,h);
+
+  const wallH = Math.round(52 * sy());
+  ctx.fillStyle = P.wall; ctx.fillRect(0,0,w,wallH);
+
+  // Windows
+  const nw = Math.max(2, Math.floor(w / 175));
+  const ww = Math.round(62 * sx()), wh = Math.round(34 * sy());
+  const totalW = nw*ww + (nw-1)*Math.round(20*sx());
+  const wx0 = Math.round((w - totalW) / 2);
+  for (let i = 0; i < nw; i++) {
+    const wx = wx0 + i*(ww + Math.round(20*sx()));
+    ctx.fillStyle = P.winFrame; rr(wx,7,ww,wh,3); ctx.fill();
+    ctx.fillStyle = P.win; rr(wx+3,10,ww-6,wh-6,2); ctx.fill();
+    ctx.strokeStyle = P.winFrame+'99'; ctx.lineWidth = 0.5;
+    ctx.beginPath(); ctx.moveTo(wx+ww/2,10); ctx.lineTo(wx+ww/2,10+wh-6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(wx+3,10+wh/2-3); ctx.lineTo(wx+ww-3,10+wh/2-3); ctx.stroke();
+  }
+
+  // Rug
+  const rx = Math.round(215*sx()), ry = Math.round(150*sy());
+  const rw = Math.round(250*sx()), rh = Math.round(125*sy());
+  ctx.fillStyle = P.rug; ctx.strokeStyle = P.rugBorder; ctx.lineWidth = 1;
+  rr(rx,ry,rw,rh,8); ctx.fill(); ctx.stroke();
+
+  // Meeting table
+  const mt = meetingTable();
+  ctx.fillStyle = P.meetFill; ctx.strokeStyle = P.meetBorder; ctx.lineWidth = 1;
+  rr(mt.x-mt.w/2, mt.y-mt.h/2, mt.w, mt.h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = P.textMut;
+  ctx.font = `${Math.round(9*sx())}px -apple-system,sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText('meeting room', mt.x, mt.y + mt.h/2 + Math.round(13*sy()));
+
+  // Desks
+  const pos = computePositions(agents.length);
+  pos.desk.forEach((d, i) => {
+    if (i >= agents.length) return;
+    ctx.fillStyle = P.desk; ctx.strokeStyle = '#bfbbb0'; ctx.lineWidth = 0.5;
+    rr(d.x,d.y,d.w,d.h,5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = P.deskTop;
+    rr(d.x+4,d.y+4,d.w-8,Math.round(22*sy()),3); ctx.fill();
+    ctx.fillStyle = P.textMut;
+    ctx.font = `${Math.round(9*sx())}px -apple-system,sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText(agents[i].code+' desk', d.x+22, d.y+Math.round(16*sy()));
+  });
+
+  // Plants
+  const plants = [
+    {x:Math.round(20*sx()), y:Math.round(48*sy())},
+    {x:Math.round(660*sx()), y:Math.round(48*sy())},
+    {x:Math.round(20*sx()), y:Math.round(372*sy())},
+    {x:Math.round(660*sx()), y:Math.round(372*sy())},
+  ];
+  plants.forEach(p => {
+    const r = Math.round(11*sx());
+    ctx.fillStyle = P.plant; ctx.beginPath(); ctx.arc(p.x,p.y,r,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = P.plantLight; ctx.beginPath(); ctx.arc(p.x-3,p.y-3,Math.round(7*sx()),0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = P.pot; rr(p.x-4,p.y+9,8,9,2); ctx.fill();
+  });
+}
+
+function meetingTable() {
+  return {
+    x: Math.round(340*sx()), y: Math.round(210*sy()),
+    w: Math.round(120*sx()), h: Math.round(70*sy()),
+  };
+}
+
+function atMeeting(a) {
+  const mt = meetingTable();
+  return Math.abs(a.x - mt.x) < mt.w && Math.abs(a.y - mt.y) < mt.h;
+}
+
+function drawConnections() {
+  const inM = agents.filter(atMeeting);
+  if (inM.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.lineWidth = 1; ctx.setLineDash([3,4]);
+  for (let i = 0; i < inM.length; i++)
+    for (let j = i+1; j < inM.length; j++) {
+      ctx.beginPath(); ctx.moveTo(inM[i].x,inM[i].y); ctx.lineTo(inM[j].x,inM[j].y); ctx.stroke();
+    }
+  ctx.setLineDash([]); ctx.restore();
+}
+
+function drawBubble(x, y, text, tag) {
+  const c = TAG_COL[tag] || TAG_COL.think;
+  const fs = Math.max(10, Math.round(11*sx()));
+  ctx.font = `${fs}px -apple-system,sans-serif`;
+  const maxW = Math.min(175, W()*0.27);
+  const words = text.split(' ');
+  const lines = []; let line = '';
+  words.forEach(w => {
+    const t = line ? line+' '+w : w;
+    if (ctx.measureText(t).width > maxW-16) { lines.push(line); line = w; } else line = t;
+  });
+  if (line) lines.push(line);
+  const lh = fs+4, pad = 7;
+  const bw = Math.min(maxW, Math.max(...lines.map(l=>ctx.measureText(l).width))+pad*2);
+  const bh = lines.length*lh+pad*2+2;
+  const tail = 7;
+  let bx = x-bw/2, by = y-bh-tail-28;
+  bx = Math.max(4, Math.min(W()-bw-4, bx));
+  const flip = by < 58; if(flip) by = y+28;
+  const tx2 = Math.max(bx+10, Math.min(bx+bw-10, x));
+  ctx.fillStyle=c.bg; ctx.strokeStyle=c.bd; ctx.lineWidth=1;
+  rr(bx,by,bw,bh,6); ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  if(!flip){ctx.moveTo(tx2-5,by+bh);ctx.lineTo(tx2,by+bh+tail);ctx.lineTo(tx2+5,by+bh);}
+  else{ctx.moveTo(tx2-5,by);ctx.lineTo(tx2,by-tail);ctx.lineTo(tx2+5,by);}
+  ctx.fillStyle=c.bg; ctx.fill(); ctx.strokeStyle=c.bd; ctx.stroke();
+  ctx.fillStyle=c.tx; ctx.textAlign='left';
+  lines.forEach((l,i)=>ctx.fillText(l,bx+pad,by+pad+fs+i*lh));
+}
+
+function drawAgent(a) {
+  const bob = Math.sin(tick*0.04+a.bobOffset)*(a.state==='idle'?1.5:0);
+  const ax = Math.round(a.x), ay = Math.round(a.y+bob);
+  const r = Math.round(22*sx());
+  const moving = Math.abs(a.x-a.tx)>2 || Math.abs(a.y-a.ty)>2;
+
+  ctx.fillStyle='rgba(0,0,0,0.07)';
+  ctx.beginPath(); ctx.ellipse(ax,ay+r+2,r*0.7,r*0.22,0,0,Math.PI*2); ctx.fill();
+
+  ctx.fillStyle='#ccc';
+  if(moving){
+    const s=Math.sin(tick*0.25)*7;
+    ctx.beginPath();ctx.ellipse(ax-5+s,ay+r+1,3,5,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(ax+5-s,ay+r+1,3,5,0,0,Math.PI*2);ctx.fill();
+  } else {
+    ctx.beginPath();ctx.ellipse(ax-5,ay+r,3,4,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(ax+5,ay+r,3,4,0,0,Math.PI*2);ctx.fill();
+  }
+  ctx.fillStyle='#ddd';
+  ctx.beginPath();ctx.ellipse(ax,ay+4,r*0.7,r*0.62,0,0,Math.PI*2);ctx.fill();
+
+  ctx.fillStyle = a.color;
+  ctx.beginPath();ctx.arc(ax,ay,r,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,0.55)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(ax,ay,r,0,Math.PI*2);ctx.stroke();
+
+  const fs = Math.max(9,Math.round(10*sx()));
+  ctx.fillStyle = a.textColor || '#fff';
+  ctx.font=`bold ${fs}px -apple-system,sans-serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(a.code, ax, ay);
+  ctx.textBaseline='alphabetic';
+
+  if(a.bubble && a.bubbleTimer>0){
+    const alpha = a.bubbleTimer<30 ? a.bubbleTimer/30 : 1;
+    ctx.globalAlpha=alpha;
+    drawBubble(ax, ay-r, a.bubble, a._tag);
+    ctx.globalAlpha=1;
+  }
+
+  ctx.fillStyle=P.textMut;
+  ctx.font=`${Math.max(8,Math.round(9*sx()))}px -apple-system,sans-serif`;
+  ctx.textAlign='center';
+  ctx.fillText(a.code, ax, ay+r+Math.round(13*sy()));
+}
+
+function moveAgents(){
+  const speed = Math.max(2, Math.round(3*sx()));
+  agents.forEach(a=>{
+    const dx=a.tx-a.x, dy=a.ty-a.y, dist=Math.sqrt(dx*dx+dy*dy);
+    if(dist>speed){a.x+=dx/dist*speed;a.y+=dy/dist*speed;a.state='moving';}
+    else{a.x=a.tx;a.y=a.ty;a.state=atMeeting(a)?'meeting':'idle';}
+    if(a.bubbleTimer>0)a.bubbleTimer--;
+    if(a.bubbleTimer<=0)a.bubble=null;
+  });
+}
+
+let tick=0;
+function loop(){
+  tick++;
+  ctx.clearRect(0,0,W(),H());
+  if(agents.length) drawRoom();
+  drawConnections();
+  moveAgents();
+  agents.forEach(drawAgent);
+  requestAnimationFrame(loop);
+}
+
+// ── Bubble helpers ────────────────────────────────────────────────────────────
+function showBubble(code,text,tag,dur=180){
+  const a=agents.find(x=>x.code===code);
+  if(!a)return;
+  a.bubble=text; a._tag=tag||'think'; a.bubbleTimer=dur;
+}
+
+function sendHome(code){
+  const a=agents.find(x=>x.code===code); if(!a)return;
+  const pos=computePositions(agents.length);
+  a.tx=pos.home[a.homeIdx].x; a.ty=pos.home[a.homeIdx].y;
+}
+
+function sendToMeeting(code, slot){
+  const a=agents.find(x=>x.code===code); if(!a)return;
+  const pos=computePositions(agents.length);
+  const m=pos.meet[slot%pos.meet.length];
+  a.tx=m.x; a.ty=m.y;
+}
+
+// ── Notion API ────────────────────────────────────────────────────────────────
+function getConfig(){
+  return {
+    token: localStorage.getItem('notion_token')||'',
+    activityDb: (localStorage.getItem('notion_db_activity')||document.getElementById('db-activity').value).replace(/-/g,'').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5'),
+    registryDb: (localStorage.getItem('notion_db_registry')||document.getElementById('db-registry').value).replace(/-/g,'').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5'),
+  };
+}
+
+async function notionQuery(dbId, token, extra={}) {
+  const res = await fetch(`https://api.notion.com/v1/databases/${dbId}/query`, {
+    method:'POST',
+    headers:{'Authorization':'Bearer '+token,'Notion-Version':'2022-06-28','Content-Type':'application/json'},
+    body: JSON.stringify({page_size:100,...extra})
+  });
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  return res.json();
+}
+
+// ── Agent Registry poll ───────────────────────────────────────────────────────
+let lastAgentHash = '';
+
+async function pollRegistry(token, registryDb) {
+  const data = await notionQuery(registryDb, token, {
+    filter:{property:'Status',select:{equals:'Active'}},
+    sorts:[{property:'Tier',direction:'ascending'}]
+  });
+  const defs = data.results.map(p=>{
+    const pr = p.properties;
+    return {
+      code:  pr.Code?.rich_text?.[0]?.plain_text || '??',
+      name:  pr['Agent Name']?.title?.[0]?.plain_text || '',
+      role:  pr.Role?.rich_text?.[0]?.plain_text || '',
+      color: pr.Color?.rich_text?.[0]?.plain_text || '#B4B2A9',
+      textColor: pr['Text Color']?.rich_text?.[0]?.plain_text || '#2C2C2A',
+      tier:  pr.Tier?.number || 2,
+      status: pr.Status?.select?.name || 'Active',
+    };
+  });
+  const hash = defs.map(d=>d.code+d.color+d.status).join('|');
+  if(hash !== lastAgentHash){
+    lastAgentHash = hash;
+    agentDefs = defs;
+    // Preserve x/y for agents already on screen
+    const prev = Object.fromEntries(agents.map(a=>[a.code,{x:a.x,y:a.y,tx:a.tx,ty:a.ty,bubble:a.bubble,bubbleTimer:a.bubbleTimer,_tag:a._tag,bobOffset:a.bobOffset}]));
+    buildAgentsFromDefs(defs);
+    agents.forEach(a=>{
+      if(prev[a.code]){
+        Object.assign(a, {x:prev[a.code].x,y:prev[a.code].y,tx:prev[a.code].tx,ty:prev[a.code].ty,bubble:prev[a.code].bubble,bubbleTimer:prev[a.code].bubbleTimer,_tag:prev[a.code]._tag,bobOffset:prev[a.code].bobOffset});
+      }
+    });
+    renderRoster();
+  }
+}
+
+function renderRoster(){
+  const el = document.getElementById('roster-pills');
+  el.innerHTML = agents.map(a=>
+    `<span class="roster-pill" style="background:${a.color}22;color:${a.color};border-color:${a.color}55">${a.code}</span>`
+  ).join('');
+}
+
+// ── Activity Feed poll ────────────────────────────────────────────────────────
+let allEvents=[], processedIds=new Set(), currentFilter='all';
+
+async function pollActivity(token, activityDb) {
+  const data = await notionQuery(activityDb, token, {
+    sorts:[{timestamp:'created_time',direction:'descending'}],
+    page_size:50
+  });
+  allEvents = data.results.map(p=>{
+    const pr=p.properties;
+    return {
+      id: p.id,
+      event: pr.Event?.title?.[0]?.plain_text||'',
+      agent: pr.Agent?.select?.name||'',
+      type:  pr.Type?.select?.name||'',
+      participants: pr.Participants?.rich_text?.[0]?.plain_text||'',
+      tag:   pr.Tag?.rich_text?.[0]?.plain_text||'',
+      resolved: pr.Resolved?.checkbox||false,
+      created: p.created_time,
+    };
+  });
+  applyEvents();
+  renderFeed();
+}
+
+function applyEvents(){
+  // Handle meetings: move agents to/from table
+  const activeMeeting = allEvents.find(e=>e.type==='meeting_start'&&!e.resolved);
+  if(activeMeeting){
+    const parts=(activeMeeting.participants||'').split(',').map(s=>s.trim()).filter(Boolean);
+    let slot=0;
+    agents.forEach(a=>{
+      if(parts.includes(a.code)) sendToMeeting(a.code,slot++);
+      else sendHome(a.code);
+    });
+  } else {
+    agents.forEach(a=>sendHome(a.code));
+  }
+  // Show bubbles for new unresolved events
+  const newEvents=allEvents.filter(e=>!e.resolved&&!processedIds.has(e.id));
+  newEvents.forEach((e,i)=>{
+    processedIds.add(e.id);
+    if(!agents.find(a=>a.code===e.agent)) return;
+    setTimeout(()=>showBubble(e.agent,e.event,e.tag||e.type,200), i*800+Math.random()*600);
+  });
+}
+
+function renderFeed(){
+  const filtered = currentFilter==='all' ? allEvents
+    : currentFilter==='unresolved' ? allEvents.filter(e=>!e.resolved)
+    : allEvents.filter(e=>e.type===currentFilter||e.tag===currentFilter);
+  document.getElementById('count-badge').textContent=allEvents.length+' events';
+  document.getElementById('feed').innerHTML = filtered.slice(0,40).map(e=>{
+    const col=FEED_COL[e.type]||'#B4B2A9';
+    return `<div class="feed-item${!e.resolved?' feed-unresolved':''}">
+      <div class="feed-dot" style="background:${col}"></div>
+      <div class="feed-body">
+        <div class="feed-event">${e.event||'—'}</div>
+        <div class="feed-meta">${e.agent||''}${e.participants?' · '+e.participants:''} · ${e.type||''}</div>
+      </div>
+    </div>`;
+  }).join('') || '<div style="padding:12px 14px;font-size:11px;color:#888">No events</div>';
+}
+
+function setFilter(f){
+  currentFilter=f;
+  document.querySelectorAll('.ctrl-btn').forEach(b=>{
+    b.classList.toggle('active',
+      (f==='all'&&b.textContent==='All')||(f==='decision'&&b.textContent==='Decisions')||
+      (f==='escalation'&&b.textContent==='Escalations')||(f==='unresolved'&&b.textContent==='Open')
+    );
+  });
+  renderFeed();
+}
+
+// ── Main poll loop ────────────────────────────────────────────────────────────
+const ps  = ()=>document.getElementById('poll-status');
+const bdg = ()=>document.getElementById('live-badge');
+
+async function poll(){
+  const {token,activityDb,registryDb}=getConfig();
+  if(!token){
+    ps().textContent='No token — paste your secret_ below';
+    bdg().className='badge badge-warn'; bdg().textContent='OFFLINE';
+    // Show demo agents if none loaded
+    if(!agents.length){
+      buildAgentsFromDefs([
+        {code:'EXEC',name:'Executive Director',color:'#5DCAA5',textColor:'#085041',tier:1,status:'Active'},
+        {code:'HR',  name:'HR Manager',        color:'#85B7EB',textColor:'#042C53',tier:2,status:'Active'},
+        {code:'LD',  name:'L&D Manager',       color:'#EF9F27',textColor:'#412402',tier:2,status:'Active'},
+        {code:'QA',  name:'QA Officer',        color:'#97C459',textColor:'#173404',tier:2,status:'Active'},
+      ]);
+      renderRoster();
+    }
+    return;
+  }
+  try{
+    await pollRegistry(token, registryDb);
+    await pollActivity(token, activityDb);
+    ps().textContent='Updated '+new Date().toLocaleTimeString();
+    bdg().className='badge badge-live'; bdg().textContent='LIVE';
+  } catch(e){
+    ps().textContent='Error: '+e.message;
+    bdg().className='badge badge-warn'; bdg().textContent='ERROR';
+  }
+}
+
+// ── Config persistence ────────────────────────────────────────────────────────
+function saveConfig(){
+  const t=document.getElementById('token-input').value;
+  const a=document.getElementById('db-activity').value;
+  const r=document.getElementById('db-registry').value;
+  if(t){
+    localStorage.setItem('notion_token',t);
+    document.getElementById('token-saved').style.display='inline';
+    document.getElementById('token-clear').style.display='inline';
+    document.getElementById('token-input').blur();
+  }
+  if(a) localStorage.setItem('notion_db_activity',a);
+  if(r) localStorage.setItem('notion_db_registry',r);
+  poll();
+}
+
+function clearToken(){
+  localStorage.removeItem('notion_token');
+  document.getElementById('token-input').value='';
+  document.getElementById('token-saved').style.display='none';
+  document.getElementById('token-clear').style.display='none';
+  ps().textContent='Token cleared';
+  bdg().className='badge badge-warn'; bdg().textContent='OFFLINE';
+}
+
+function loadConfig(){
+  const t=localStorage.getItem('notion_token')||'';
+  const a=localStorage.getItem('notion_db_activity')||'4a1262af8b75471db510653d7849ad75';
+  const r=localStorage.getItem('notion_db_registry')||'507e6f1eb1e147f9b8525f5d0fcd773b';
+  if(t){
+    document.getElementById('token-input').placeholder='secret_**** (saved)';
+    document.getElementById('token-saved').style.display='inline';
+    document.getElementById('token-clear').style.display='inline';
+  }
+  document.getElementById('db-activity').value=a;
+  document.getElementById('db-registry').value=r;
+}
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+loop();
+loadConfig();
+poll();
+setInterval(poll, 15000);
+</script>
+</body>
+</html>
